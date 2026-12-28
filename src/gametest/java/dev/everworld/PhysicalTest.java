@@ -127,6 +127,34 @@ public class PhysicalTest {
         h.succeed();
     }
 
+    @GameTest(skyAccess=true)
+    public void deferredCrew(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(3,2,3));
+        for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++)
+            level.setBlockAndUpdate(pos.offset(i,-1,j),Blocks.DIRT.defaultBlockState());
+        var player=h.makeMockServerPlayerInLevel();
+        player.snapTo(pos.getX()+.5,pos.getY(),pos.getZ()+3.5);
+        var data=new WorldData();
+        var t=data.sim.discover(pos.getX(),pos.getZ(),42,null);
+        t.y=pos.getY();
+        t.fertility=-1;
+        t.district.surveyed.add(new District.Plot(t.x,t.y,t.z));
+        if (!t.district.plan(t,data.sim.clock.season(),false)) throw new AssertionError("Plan");
+        // An expired deadline permits a single worker per slice.
+        data.active.update(level,data,0,System.nanoTime()-1);
+        if (!data.active.pending() || data.active.bodies.size()!=1)
+            throw new AssertionError("Expected one worker, got "+data.active.bodies.size()+" pending="+data.active.pending()+
+                " ground="+Active.ground(level,t.x,t.z)+" spawn="+Active.ground(level,t.x-2,t.z-2)+
+                " anchor="+pos+" players="+level.players()+" visible="+t.district.active);
+        for (int slot=1;slot<20;slot++) data.active.update(level,data,slot,System.nanoTime()-1);
+        var site=t.district.buildings.getFirst();
+        if (data.active.pending() || data.active.bodies.size()!=4 || site.placed>1 ||
+            site.paid!=site.placed || data.sim.audit()!=0 || !t.district.balanced())
+            throw new AssertionError("Deferred crew duplicated work or failed to drain");
+        h.succeed();
+    }
+
     @GameTest
     public void protection(GameTestHelper h) {
         var level=h.getLevel();

@@ -11,6 +11,32 @@ final class Active {
     final Map<UUID,PackAnimal> packs=new HashMap<>();
     private int cursor;
     private final Set<District> previous=new HashSet<>();
+    private final ArrayDeque<Simulation.Town> visits=new ArrayDeque<>();
+    private int routes;
+    private Crew crew;
+
+    // A town visit can span ticks, but its placement allowance is shared by all four workers.
+    private static final class Crew {
+        final Simulation.Town town;
+        final BlockPos home;
+        final Worksite site;
+        final List<Simulation.Citizen> roster=new ArrayList<>(4);
+        int next;
+        boolean built;
+
+        Crew(Simulation.Town town,BlockPos home,Worksite site) {
+            this.town=town;
+            this.home=home;
+            this.site=site;
+            // Stable adult-first order without sorting the entire population.
+            for (int pass=0;pass<2;pass++) for (var person:town.people) {
+                if (person.adult()==(pass==0) && !town.away(person)) roster.add(person);
+                if (roster.size()==4) return;
+            }
+        }
+    }
+
+    boolean pending() { return crew!=null || !visits.isEmpty() || routes>0; }
 
     // One candidate per visit. Only surveyed plots can be used off-screen.
     static void survey(ServerLevel level,Simulation s,Simulation.Town t) {
@@ -90,7 +116,7 @@ final class Active {
         return false;
     }
 
-    void update(ServerLevel level,WorldData data) {
+    private void begin(ServerLevel level,WorldData data) {
         var s=data.sim;
         for (var r : List.copyOf(bodies.values())) {
             if (r.isRemoved() || !r.town.people.contains(r.citizen) ||
@@ -108,17 +134,50 @@ final class Active {
         for (var d:previous) d.active=false;
         previous.clear();
         if (s.paused || level.players().isEmpty()) return;
-        var visited=new HashSet<Simulation.Town>();
+        routes=Math.min(128,s.towns.size());
         for (var p : level.players()) {
             if (p.isSpectator()) continue;
             var pos=p.blockPosition();
             for (int x=-512;x<=512;x+=512) for (int z=-512;z<=512;z+=512) {
                 var town=s.at(pos.getX()+x,pos.getZ()+z);
-                if (town==null || Math.hypot(p.getX()-town.x,p.getZ()-town.z)>64 || !visited.add(town)) continue;
-                visit(level,data,town);
+                if (town==null || Math.hypot(p.getX()-town.x,p.getZ()-town.z)>64 ||
+                    !previous.add(town.district)) continue;
+                town.district.active=true;
+                visits.addLast(town);
             }
         }
-        for (int i=0;i<Math.min(128,s.towns.size());i++) {
+    }
+
+    void update(ServerLevel level,WorldData data,int slot,long deadline) {
+        var s=data.sim;
+        if (slot==0) begin(level,data);
+        if (s.paused || level.players().isEmpty()) {
+            visits.clear();
+            crew=null;
+            routes=0;
+            return;
+        }
+        int minimum=TickBudget.minimum(visits.size()+(crew==null?0:1),slot);
+        int completed=0;
+        while (crew!=null || !visits.isEmpty()) {
+            if (crew==null) {
+                var town=visits.removeFirst();
+                if (slot==0 || inRange(level,town)) crew=prepare(level,data,town);
+                if (crew==null) town.district.active=false;
+            } else if (!inRange(level,crew.town)) {
+                crew.town.district.active=false;
+                crew=null;
+            }
+            if (crew!=null) {
+                visit(level,data,crew,deadline,slot==19 || minimum>1);
+                if (crew.next<crew.roster.size()) break;
+                crew=null;
+            }
+            if (++completed>=minimum && System.nanoTime()-deadline>=0) break;
+        }
+        int required=TickBudget.minimum(routes,slot);
+        while (routes>0) {
+            routes--;
             cursor=(cursor+1)%s.towns.size();
             var town=s.towns.get(cursor);
             if (town.cargo!=null && town.courier!=null)
@@ -126,33 +185,46 @@ final class Active {
             var trip=town.expedition;
             if (trip!=null) for (var id : trip.party())
                 travel(level,data,town,id,trip.destination(),trip.departure(),trip.arrival());
+            if (--required<=0 && System.nanoTime()-deadline>=0) break;
         }
     }
 
-    void visit(ServerLevel level,WorldData data,Simulation.Town town) {
+    private boolean inRange(ServerLevel level,Simulation.Town town) {
+        for (var p:level.players())
+            if (!p.isSpectator() && Math.hypot(p.getX()-town.x,p.getZ()-town.z)<=64) return true;
+        return false;
+    }
+
+    private Crew prepare(ServerLevel level,WorldData data,Simulation.Town town) {
         if (town.site!=null) Construction.inspect(level,town.site);
         var home=ground(level,town.x,town.z);
-        if (home==null) return;
+        if (home==null) return null;
         if (town.y==Integer.MIN_VALUE) town.y=home.getY();
         var district=town.district;
-        district.active=true;
-        previous.add(district);
         survey(level,data.sim,town);
         if (district.planned!=data.sim.clock.day()) {
             district.plan(town,data.sim.clock.season(),data.sim.towns.size()>1);
             if (!district.surveyed.isEmpty() || district.starts>0) district.planned=data.sim.clock.day();
         }
-        var site=select(level,town);
-        long time=Math.floorMod(level.getOverworldClockTime(),24000);
-        boolean shift=time<12000;
-        boolean built=false;
-        var roster=town.people.stream().filter(p -> !town.away(p))
-            .sorted(Comparator.comparing(p -> !p.adult())).limit(4).toList();
+        var work=new Crew(town,home,select(level,town));
         for (var resident:List.copyOf(bodies.values()))
-            if (resident.town==town && !town.away(resident.citizen) && !roster.contains(resident.citizen))
+            if (resident.town==town && !town.away(resident.citizen) && !work.roster.contains(resident.citizen))
                 retire(resident.citizen.id);
-        for (int i=0;i<roster.size();i++) {
-            var person=roster.get(i);
+        return work;
+    }
+
+    private void visit(ServerLevel level,WorldData data,Crew batch,long deadline,boolean flush) {
+        var town=batch.town;
+        var district=town.district;
+        var site=batch.site;
+        var home=batch.home;
+        boolean shift=Math.floorMod(level.getOverworldClockTime(),24000)<12000;
+        int first=batch.next;
+        while (batch.next<batch.roster.size()) {
+            if (!flush && batch.next>first && System.nanoTime()-deadline>=0) return;
+            int i=batch.next++;
+            var person=batch.roster.get(i);
+            if (town.away(person) || !town.people.contains(person)) continue;
             var start=ground(level,town.x+(i%2==0?-2:2),town.z+(i<2?-2:2));
             if (start==null || Math.abs(start.getY()-home.getY())>4) continue;
             var r=realize(level,data,town,person,start);
@@ -177,8 +249,8 @@ final class Active {
             }
             if (!r.blockPosition().closerThan(work,4)) continue;
             if (site!=null && site.running()) {
-                if (!built && Estate.clear(data.sim,site.x,site.z,site.owner) && Construction.advance(level,town,person,site)) {
-                    built=true;
+                if (!batch.built && (site.kind!=null || site==town.site) && Estate.clear(data.sim,site.x,site.z,site.owner) && Construction.advance(level,town,person,site)) {
+                    batch.built=true;
                     r.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                 }
             } else if (Simulation.mill(town,person,data.sim.clock.day())) {

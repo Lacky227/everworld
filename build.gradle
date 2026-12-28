@@ -40,3 +40,9 @@ fabricApi {
         eula = false
     }
 }
+
+tasks.register('saveLab', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.everworld.SaveLab'
+    maxHeapSize = '512m'
+}

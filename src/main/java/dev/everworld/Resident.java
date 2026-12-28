@@ -7,6 +7,7 @@ import net.minecraft.world.*;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.memory.*;
+import net.minecraft.world.entity.ai.behavior.VillagerGoalPackages;
 import net.minecraft.world.entity.npc.villager.*;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -16,6 +17,22 @@ final class Resident extends Villager {
     final Simulation.Citizen citizen;
     final Simulation.Town town;
     final WorldData data;
+
+    // First use links hundreds of vanilla behavior factories. Do this during loading.
+    // Never cache their stateful controls or share them between actual villagers.
+    static void warmBehaviors() {
+        var profession=Villager.createDefaultVillagerData().profession();
+        float speed=Villager.SPEED_MODIFIER;
+        VillagerGoalPackages.getWorkPackage(profession,speed);
+        VillagerGoalPackages.getCorePackage(profession,speed);
+        VillagerGoalPackages.getMeetPackage(speed);
+        VillagerGoalPackages.getRestPackage(speed);
+        VillagerGoalPackages.getIdlePackage(speed);
+        VillagerGoalPackages.getPanicPackage(speed);
+        VillagerGoalPackages.getPreRaidPackage(speed);
+        VillagerGoalPackages.getRaidPackage(speed);
+        VillagerGoalPackages.getHidePackage(speed);
+    }
 
     Resident(ServerLevel level,WorldData data,Simulation.Town town,Simulation.Citizen citizen) {
         super(EntityType.VILLAGER,level);

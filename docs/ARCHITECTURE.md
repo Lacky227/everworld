@@ -12,3 +12,6 @@ Construction validates a founder command and enforces block and entity checks. W
 
 ## Municipal development
 Active surveys loaded terrain and chooses a site. District owns the regional work queue, inputs, labor allocation, housing and production. Construction verifies terrain and places blocks for both owner and municipal projects. The simulator owns both progress counters. Estate checks deeds. Council links settlements by stable list index. Justice derives reports from live witnesses. DistrictView projects scoped data through Report. No chunk tickets or additional persistent entity stores are used.
+
+## Scheduling
+TickBudget selects balanced or pressure limits from the last server tick and mod callback. WorldData owns transient deadlines' inputs and the periodic player ID queue. Active holds transient town visits, crew progress and route cursor. Simulation owns the round-robin regional cursor and per-town watermarks. SavePages is a bounded writer for the same JSON payload. The optional test observer is unset in production. TickProbe and SaveLab ship only in test source sets. Server startup calls the vanilla villager goal factories before players arrive. The results are discarded so vanilla still creates a fresh brain for each entity.

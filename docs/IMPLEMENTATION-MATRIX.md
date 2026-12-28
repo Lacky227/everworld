@@ -7,9 +7,9 @@ The numbered sections refer to [the approved requirements](GAME-DESIGN.md). Comp
 | 1–4 | Single Fabric project, Java 25, 26.1.2, split client, one mod JAR | Complete | Wrapper and artifact inspection |
 | 3–4 | Optional participation and vanilla compatibility | Partial | No forced class, story or database. NPC behavior interactions still need pack testing |
 | 4 | Modular architecture and typed commands, identifiers and events | Partial | Java domain separated from adapters, many UUIDs and command strings remain |
-| 5 | Single writer, clock, bounded scheduling and spatial index | Partial | Server tick, cell map, caps and daily cursor. Active work has no wall-clock limit |
+| 5 | Single writer, clock, bounded scheduling and spatial index | Partial | Adaptive regional and shared deadlines, round-robin backlog recovery, split crews, route and report quotas. Atomic vanilla calls and native saves can overrun |
 | 5 | Active, regional and global reconciliation | Partial | Resident bodies, regional journeys and distinct paid vs placed work. Connected return and municipal restart checks. No separate aggregate global tier |
-| 6 | Native data and schema upgrades | Partial | WorldData, schemas 1–4, storage reopen and NBT tests. Interrupted inventory operations unresolved |
+| 6 | Native data and schema upgrades | Partial | WorldData, schemas 1–4, streamed page encoding, storage reopen and NBT tests. Interrupted inventory operations unresolved |
 | 7 | Progressive developed world | Partial | Seeded market cells and wilderness. No generated cities, capitals, village adoption or initial kingdoms |
 | 8 | Named villagers with persistent identity | Partial | Resident, Active and PhysicalTest. Existing villagers use independent contacts |
 | 8 | Family, aging, inheritance, needs and skills | Partial | Shared household, one parent, food, work skill, savings transfer. No full relationships or personalities |
@@ -37,10 +37,10 @@ The numbered sections refer to [the approved requirements](GAME-DESIGN.md). Comp
 | 20 | Simple chronicles and cultural celebrations | Partial | Local factual records capped at 64 and festival food use. No physical celebration |
 | 21 | Native Journal, HUD, themes and bilingual resources | Partial | Client entrypoint, buttons, configurable HUD, translations. Town ledger, deeds, investment and council pages. Full management and accessible scaling incomplete |
 | 21 | Xaero integrations and Mod Menu | Missing | No verified supported overlay API or standalone map |
-| 22 | Scoped updates, permission checks, rate limiting | Partial | Report v4 and server command checks. No subscriptions or deltas |
+| 22 | Scoped updates, permission checks, rate limiting | Partial | Report v4, server command checks and per-second batches with minimum service. No subscriptions or deltas |
 | 23 | Data packs | Partial | Validated harvest and first names. Other definitions fixed |
 | 24 | Next Vanilla and optional targets | Unverified | No installed pack available in inspected locations |
-| 25 | 20 TPS and 3–5 ms budget | Unverified | Lab excludes client and world costs |
+| 25 | 20 TPS and 3–5 ms budget | Partial | Timed integrated server, world and mod phases and a matched Lab comparison in PERFORMANCE.md. Cold materialization and real multiplayer remain open |
 | 26 | Configurable headless Lab | Complete | Seed and days, real Simulation, daily copper, food and material checks |
 | 27 | Unit, GameTest and acceptance | Partial | See TESTING and FINAL-REPORT for executed scenarios |
 | 28 | Operator diagnostics | Partial | Pause, step, status, audit and season length. No export or full inspections |

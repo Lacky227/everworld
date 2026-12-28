@@ -94,17 +94,19 @@ final class District {
         b.worker=p.id;
     }
 
+    // Recomputed for each operating day. Hire in stable roster order, with no repeat census.
+    private transient int free, nextHire;
+
     private boolean hire(Town t,String job,Worksite workplace) {
         if (t.treasury<1) return false;
         // Keep at least one adult available for communal food production.
-        int free=0;
-        for (var p:t.people) if (p.adult() && !t.away(p) && p.job==null &&
-            (t.bakery==null || !p.id.equals(t.bakery.worker))) free++;
         int needed=t.bread<20*t.people.size() ? (t.people.size()+3)/4 : 1;
         if (free<=needed && !job.equals("grower")) return false;
-        for (var p:t.people) {
+        while (nextHire<t.people.size()) {
+            var p=t.people.get(nextHire++);
             if (!p.adult() || t.away(p) || p.job!=null ||
                 (t.bakery!=null && p.id.equals(t.bakery.worker))) continue;
+            free--;
             p.job=job;
             p.savings++;
             t.treasury--;
@@ -121,28 +123,38 @@ final class District {
         return null;
     }
 
-    void operate(Simulation s,Town t,long day,Calendar.Season season,boolean trade) {
+    int operate(Simulation s,Town t,long day,Calendar.Season season,boolean trade) {
         int n=t.people.size();
         employment=0;
         guards=0;
         int adults=0;
+        nextHire=free=0;
         for (var p:t.people) {
             p.job=null;
-            if (p.adult() && !t.away(p)) adults++;
+            if (p.adult() && !t.away(p)) {
+                adults++;
+                if (t.bakery==null || !p.id.equals(t.bakery.worker)) free++;
+            }
         }
+        // Skip the already matched prefix only. Death or migration can leave gaps.
+        int matched=0;
         for (var b:buildings) {
             b.operating=false;
             if (b.kind==Kind.HOME && b.functional()) {
                 b.worker=null;
-                for (var p:t.people) if (p.home==null || p.home.equals(b.address())) {
-                    p.home=b.address();
+                long address=b.address();
+                for (int i=matched;i<n;i++) {
+                    var p=t.people.get(i);
+                    if (p.home!=null && p.home!=address) continue;
+                    if (i==matched) matched++;
+                    if (p.home==null) p.home=address;
                     b.worker=p.household;
                     b.operating=true;
                     break;
                 }
             }
         }
-        if (n==0) { unemployed=0; return; }
+        if (n==0) { unemployed=0; return 0; }
         Worksite site=unpaid();
         if (!active && site!=null && site.running() && site.phase!=Worksite.Phase.BLOCKED) {
             for (var p:t.people) {
@@ -159,6 +171,7 @@ final class District {
                 break;
             }
         }
+        if (employment>0 && (t.bakery==null || !site.worker.equals(t.bakery.worker))) free--;
         if (day%4==0 && forest<96 && season!=Calendar.Season.WINTER) { forest++; regrown++; }
         if (forest>0 && timber<24 && hire(t,"forester",null)) {
             int logs=Math.min(forest,tools>0?3:2);
@@ -209,6 +222,7 @@ final class District {
         }
         unemployed=Math.max(0,adults-employment-(t.bakery!=null && t.bakery.worker!=null?1:0));
         plan(t,season,trade);
+        return free;
     }
 
     boolean balanced() {
