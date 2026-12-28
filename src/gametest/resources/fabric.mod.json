@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"everworld_test","version":"1.0.0","entrypoints":{"fabric-gametest":["dev.everworld.SaveTest","dev.everworld.TradeTest","dev.everworld.DiskTest"]}}

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "everworld",
+  "version": "${version}",
+  "name": "Everworld",
+  "description": "The world lives beyond you.",
+  "environment": "*",
+  "entrypoints": {"client":["dev.everworld.Journal"],"main":["dev.everworld.Everworld"]},
+  "depends": {"minecraft":"26.1.2","java":">=25","fabricloader":">=0.20.1","fabric-api":">=0.155.5"}
+}

@@ -1,0 +1,22 @@
+package dev.everworld;
+
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.NbtOps;
+
+public class SaveTest {
+    @GameTest
+    public void save(GameTestHelper helper) {
+        var data = new WorldData();
+        var town = data.sim.discover(0,0,42,null);
+        data.setDirty();
+        String legacy=String.join("",data.pages()).replace("\"version\":2","\"version\":1");
+        if (WorldData.decode(legacy).sim.at(0,0).order!=null) throw new AssertionError("Migration");
+        if (!Order.post(data.sim,town,null)) throw new AssertionError("Town order");
+        var nbt = WorldData.CODEC.encodeStart(NbtOps.INSTANCE,data).getOrThrow();
+        var loaded = WorldData.CODEC.parse(NbtOps.INSTANCE,nbt).getOrThrow();
+        if (!loaded.sim.at(0,0).leader.equals(town.leader) || loaded.sim.audit()!=0 || loaded.sim.at(0,0).order.escrow()!=20)
+            throw new AssertionError("Save round trip failed");
+        helper.succeed();
+    }
+}
