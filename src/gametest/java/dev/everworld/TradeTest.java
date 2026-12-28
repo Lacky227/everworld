@@ -24,9 +24,14 @@ public class TradeTest {
         s.clock=s.clock.advance(24000);
         s.process(Long.MAX_VALUE);
         if(t.bakery.worker==null || a.wallet!=5 || s.audit()!=0) throw new AssertionError("Payroll");
+        p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,new ItemStack(Items.IRON_CHESTPLATE));
         p.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.WHITE_WOOL));
         if(!Everworld.execute(s,t,p,a,"coat") || !a.coat || !p.getMainHandItem().isEmpty())
             throw new AssertionError("Clothing");
+        if(!p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE))
+            throw new AssertionError("Coat replaced armor");
+        t.owner=java.util.UUID.randomUUID();
+        if(Construction.command(p,t,"plan") || t.site!=null) throw new AssertionError("Unauthorized plan");
         helper.succeed();
     }
 

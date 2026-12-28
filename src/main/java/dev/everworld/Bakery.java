@@ -13,7 +13,7 @@ final class Bakery {
     }
 
     void work(Simulation.Town town, Simulation.Account investor) {
-        var baker = town.people.stream().filter(p -> p.days>=16*480 && p.days<65*480)
+        var baker = town.people.stream().filter(p -> p.adult() && !town.away(p))
             .findFirst().orElse(null);
         worker = baker==null ? null : baker.id;
         if (worker==null) return;

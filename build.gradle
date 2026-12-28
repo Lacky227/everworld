@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom' version '1.18.4'
 }
 group = 'dev.everworld'
-version = '0.1.0-alpha.1'
+version = '0.1.0-alpha.2'
 loom {
     splitEnvironmentSourceSets()
     mods {
@@ -36,7 +36,7 @@ fabricApi {
         createSourceSet = true
         modId = "everworld_test"
         enableGameTests = true
-        enableClientGameTests = false
+        enableClientGameTests = true
         eula = false
     }
 }

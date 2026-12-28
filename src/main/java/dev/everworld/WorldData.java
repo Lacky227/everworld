@@ -11,10 +11,11 @@ public final class WorldData extends SavedData {
     private static final Gson JSON = new Gson();
     private static final int PAGE = 12000;
     static final Codec<WorldData> CODEC = Codec.STRING.listOf().xmap(
-        pages -> decode(String.join("",pages)), WorldData::pages);
+        WorldData::restore, WorldData::pages);
     static final SavedDataType<WorldData> TYPE = new SavedDataType<>(
         Identifier.fromNamespaceAndPath("everworld","world"), WorldData::new, CODEC, null);
     final Simulation sim;
+    final transient Active active=new Active();
     transient long remaining;
     transient long lastTime = -1, nanos;
     final transient Map<UUID,Integer> requests = new HashMap<>();
@@ -28,9 +29,26 @@ public final class WorldData extends SavedData {
         return level.getDataStorage().computeIfAbsent(TYPE);
     }
 
+    private List<String> rejected;
+    boolean locked() { return rejected!=null; }
+
+    static WorldData restore(List<String> pages) {
+        try {
+            return decode(String.join("",pages));
+        } catch (RuntimeException invalid) {
+            var locked=new WorldData();
+            locked.rejected=List.copyOf(pages);
+            locked.sim.paused=true;
+            System.getLogger("everworld").log(System.Logger.Level.ERROR,
+                "Everworld data rejected. Simulation disabled. Restore a backup before continuing.",invalid);
+            return locked;
+        }
+    }
+
     record Save(int version, Simulation simulation) {}
     List<String> pages() {
-        String json = JSON.toJson(new Save(2,sim));
+        if (locked()) return rejected;
+        String json = JSON.toJson(new Save(3,sim));
         List<String> pages = new ArrayList<>();
         for (int i=0; i<json.length(); i+=PAGE)
             pages.add(json.substring(i, Math.min(i+PAGE,json.length())));
@@ -43,7 +61,15 @@ public final class WorldData extends SavedData {
             for (var town : save.simulation.towns) town.order=null;
             save=new Save(2,save.simulation);
         }
-        if (save.version != 2) throw new IllegalArgumentException("Unsupported Everworld schema");
+        if (save.version==2) {
+            for (var t : save.simulation.towns) {
+                Simulation.households(t);
+                t.y=Integer.MIN_VALUE;
+                for (var p : t.people) { p.health=20; p.worked=-1; }
+            }
+            save=new Save(3,save.simulation);
+        }
+        if (save.version != 3) throw new IllegalArgumentException("Unsupported Everworld schema");
         Simulation s = save.simulation;
         if (s.clock == null || s.towns.size() > Simulation.LIMIT || s.issued < 0 ||
             s.issued > Simulation.LIMIT*2000L || s.circulating < 0 || s.audit() != 0)
@@ -52,6 +78,14 @@ public final class WorldData extends SavedData {
         Set<UUID> ids = new HashSet<>();
         for (int i=0; i<s.towns.size(); i++) {
             var t = s.towns.get(i);
+            if (t.credit!=null && (t.credit.balance<1 || t.credit.balance>24 ||
+                !s.accounts.containsKey(t.credit.borrower) ||
+                !Objects.equals(s.accounts.get(t.credit.borrower).lender,Simulation.region(t.x,t.z))))
+                throw new IllegalArgumentException("Invalid loan");
+            if (t.expedition!=null && (t.expedition.destination()<0 || t.expedition.destination()>=s.towns.size() ||
+                t.expedition.cash()!=60 || t.expedition.bread()!=32 || t.expedition.party().size()>2))
+                throw new IllegalArgumentException("Invalid expedition");
+            if (t.site!=null && !t.site.valid(t)) throw new IllegalArgumentException("Invalid worksite");
             if (t.order!=null && (t.order.status==null || (t.order.buyer!=null &&
                 !s.accounts.containsKey(t.order.buyer)))) throw new IllegalArgumentException("Invalid order");
             if (t.bakery != null && (!s.accounts.containsKey(t.bakery.owner) || t.bakery.cash<0 || t.bakery.bread<0 || t.bakery.grain<0)) throw new IllegalArgumentException("Invalid bakery");
@@ -61,8 +95,13 @@ public final class WorldData extends SavedData {
                 t.cargo.destination()>=s.towns.size() || t.cargo.bread()!=8)))
                 throw new IllegalArgumentException("Invalid Everworld town " + i);
             for (var p : t.people)
-                if (p.id == null || !ids.add(p.id) || p.savings < 0)
+                if (p.household==null || p.health<=0 || p.health>20 || p.id == null || !ids.add(p.id) || p.savings < 0)
                     throw new IllegalArgumentException("Invalid Everworld citizen");
+        }
+        for (var entry : s.accounts.entrySet()) {
+            var a=entry.getValue();
+            if (a.lender!=null && (!s.regions.containsKey(a.lender) || Credit.find(s,a)==null ||
+                !entry.getKey().equals(Credit.find(s,a).borrower))) throw new IllegalArgumentException("Invalid lender");
         }
         for (var a : s.accounts.values())
             if (a.wallet < 0 || a.bank < 0) throw new IllegalArgumentException("Negative balance");

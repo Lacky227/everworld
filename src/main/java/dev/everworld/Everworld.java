@@ -31,7 +31,7 @@ public class Everworld implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(Everworld::tick);
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) -> {
             var root = literal("everworld");
-            for (String action : List.of("sell","buy","deposit","withdraw","coat","found","redeem","bakery","business","post","deliver","collect",
+            for (String action : List.of("borrow","repay","extend","plan","build","pause","resume","cancel","sell","buy","deposit","withdraw","coat","found","redeem","bakery","business","post","deliver","collect",
                                           "copper","silver","gold","journal"))
                 root.then(literal(action).executes(c -> act(c.getSource().getServer(),
                     c.getSource().getPlayerOrException(),action)));
@@ -39,6 +39,10 @@ public class Everworld implements ModInitializer {
             for (String op : List.of("pause","resume","step","status","audit"))
                 admin.then(literal(op).executes(c -> {
                     var data = WorldData.get(c.getSource().getServer().overworld());
+                    if (data.locked()) {
+                        c.getSource().sendFailure(Component.translatable("ew.locked"));
+                        return 0;
+                    }
                     var s = data.sim;
                     switch (op) {
                         case "pause" -> s.paused=true;
@@ -57,6 +61,10 @@ public class Everworld implements ModInitializer {
             admin.then(literal("length").then(argument("days",IntegerArgumentType.integer(1,365))
                 .executes(c -> {
                     var data = WorldData.get(c.getSource().getServer().overworld());
+                    if (data.locked()) {
+                        c.getSource().sendFailure(Component.translatable("ew.locked"));
+                        return 0;
+                    }
                     data.sim.clock = new Calendar(data.sim.clock.ticks(),IntegerArgumentType.getInteger(c,"days"));
                     data.setDirty();
                     return 1;
@@ -68,6 +76,7 @@ public class Everworld implements ModInitializer {
     static void tick(MinecraftServer server) {
         var level = server.overworld();
         var data = WorldData.get(level);
+        if (data.locked()) return;
         var s = data.sim;
         long now = level.getOverworldClockTime();
         long delta = now-data.lastTime;
@@ -86,9 +95,10 @@ public class Everworld implements ModInitializer {
         data.lastTime = active ? now : -1;
         if (server.getTickCount()%20 != 0) return;
         data.requests.clear();
+        data.active.update(level,data);
         for (var player : server.getPlayerList().getPlayers()) {
             var pos = player.blockPosition();
-            if (!s.paused && player.level()==level && s.at(pos.getX(),pos.getZ())==null &&
+            if (!s.paused && player.level()==level && s.local(pos.getX(),pos.getZ())==null &&
                     (s.towns.isEmpty() || Math.floorMod(new SplittableRandom(level.getSeed() ^
                     Simulation.region(pos.getX(),pos.getZ())).nextInt(),3)==0))
                 s.discover(pos.getX(),pos.getZ(),level.getSeed(),null);
@@ -103,12 +113,9 @@ public class Everworld implements ModInitializer {
         long time = Math.floorMod(level.getOverworldClockTime(),24000);
         double ambient = s.clock.temperature(level.getBiome(pos).value().getBaseTemperature(),
             pos.getY(),time,level.isRainingAt(pos));
-        if (update) {
-            double target = ambient + (a.coat ? 8 : 0) - (p.isInWaterOrRain()?6:0);
-            if (!level.canSeeSky(pos)) target = (target+20)/2;
-            a.warmth += (target-a.warmth)*.08;
-        }
-        var t = level == level.getServer().overworld() ? s.at(pos.getX(),pos.getZ()) : null;
+        ambient+=Climate.front(s.clock.ticks(),pos.getX(),pos.getZ());
+        if (update) Atmosphere.update(p,s,a,ambient);
+        var t = level == level.getServer().overworld() ? s.local(pos.getX(),pos.getZ()) : null;
         String leader = t==null?"":t.people.stream().filter(n -> n.id.equals(t.leader))
             .map(n -> n.name).findFirst().orElse("");
         String news = "quiet";
@@ -118,21 +125,34 @@ public class Everworld implements ModInitializer {
                 break;
             }
         }
+        var loan=Credit.find(s,a);
+        int present=0;
+        if (t!=null) for (var body : WorldData.get(level).active.bodies.values())
+            if (body.town==t && body.isAlive() && body.closerThan(p,64)) present++;
         if (ServerPlayNetworking.canSend(p,Report.TYPE))
             ServerPlayNetworking.send(p,new Report(s.clock.season().ordinal(),s.clock.date(),
                 (int)(time/1000+6)%24,(int)Math.round(ambient),(int)Math.round(a.warmth),a.coat,
                 a.wallet,a.bank,t==null?-1:t.people.size(),t==null?0:t.grain,t==null?0:t.bread,
                 t==null?0:t.price(s.clock),leader,a.sales,news,a.reputation,t==null || t.order==null ? "none" :
-                t.order.status.name().toLowerCase(Locale.ROOT)));
+                t.order.status.name().toLowerCase(Locale.ROOT),t==null?0:t.x,t==null?0:t.z,present,
+                t==null || t.cargo==null?0:t.cargo.bread(),
+                t==null || t.site==null?"absent":t.site.phase.name().toLowerCase(Locale.ROOT),
+                t==null || t.site==null?0:t.site.placed,(int)(100*a.wetness),t!=null && p.getUUID().equals(t.owner),
+                loan==null?0:loan.balance,loan==null?0:loan.due-s.clock.day()));
     }
 
     static int act(MinecraftServer server, ServerPlayer p, String action) {
         var data = WorldData.get(server.overworld());
+        if (data.locked()) {
+            p.sendSystemMessage(Component.translatable("ew.locked"));
+            return 0;
+        }
         if (p.level()!=server.overworld() || p.isSpectator() || !p.isAlive() ||
             data.requests.merge(p.getUUID(),1,Integer::sum)>8) return 0;
         var s = data.sim;
         var pos = p.blockPosition();
-        var t = s.at(pos.getX(),pos.getZ());
+        var t = s.local(pos.getX(),pos.getZ());
+        if (t!=null && t.y==Integer.MIN_VALUE && t.owner!=null && t.owner.equals(p.getUUID()) && t.x==pos.getX() && t.z==pos.getZ()) t.y=pos.getY();
         var a = s.accounts.computeIfAbsent(p.getUUID(),id -> new Simulation.Account());
         boolean ok = !s.paused && (!p.isCreative() || action.equals("journal") || action.equals("business"))
             && execute(s,t,p,a,action);
@@ -147,6 +167,12 @@ public class Everworld implements ModInitializer {
         var hand = p.getMainHandItem();
         int slot = inv.getFreeSlot();
         switch (action) {
+            case "borrow" -> { return Credit.borrow(s,t,p.getUUID()); }
+            case "repay","extend" -> {
+                var loan=Credit.find(s,a);
+                return loan!=null && loan.service(s,p.getUUID(),action.equals("extend"));
+            }
+            case "plan","build","pause","resume","cancel" -> { return Construction.command(p,t,action); }
             case "post" -> { return Order.post(s,t,p.getUUID()); }
             case "deliver" -> {
                 if (t==null || t.order==null || !ItemStack.isSameItemSameComponents(hand,new ItemStack(Items.WHEAT)) || hand.getCount()<Order.QUANTITY ||

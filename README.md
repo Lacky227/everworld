@@ -1,12 +1,12 @@
 # Everworld
 *The world lives beyond you.*
 
-Experimental Fabric mod for Minecraft 26.1.2. The alpha implements a regional food economy, calendar and native Journal. Much of the [approved design](docs/GAME-DESIGN.md) remains open. See [status](docs/IMPLEMENTATION-STATUS.md) before using a world you care about.
+Experimental Fabric mod for Minecraft 26.1.2. Named villagers work near settlement centers, build founder-approved workshops and travel with shipments. The Journal reports local activity. See the [requirements matrix](docs/IMPLEMENTATION-MATRIX.md). Much of the [approved design](docs/GAME-DESIGN.md) remains open. See [status](docs/IMPLEMENTATION-STATUS.md) before using a world you care about.
 
 ## Build and install
 Use JDK 25 with JAVA_HOME set. Run `./gradlew clean build` in the repository. The wrapper pins Gradle 9.7.1. The first build needs internet access for Minecraft, Loom 1.18.4, Fabric and test dependencies. Minecraft uses its published names directly. No mappings dependency is needed.
 
-Install Fabric Loader 0.20.1 on Minecraft 26.1.2. Copy Fabric API 0.155.5+26.1.2 and `build/libs/everworld-0.1.0-alpha.1.jar` into mods on both sides. Start with a disposable world. Wait one second after joining, then press J.
+Install Fabric Loader 0.20.1 on Minecraft 26.1.2. Copy Fabric API 0.155.5+26.1.2 and `build/libs/everworld-0.1.0-alpha.2.jar` into mods on both sides. Start with a disposable world. Wait one second after joining, then press J.
 
 [Controls](docs/USER-GUIDE.md) · [Tests](docs/TESTING.md) · [Report](docs/FINAL-REPORT.md)
 

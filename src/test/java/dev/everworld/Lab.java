@@ -12,10 +12,10 @@ public class Lab {
             s.process(Long.MAX_VALUE);
             if(s.audit()!=0) throw new AssertionError("Ledger drift on day "+i);
             if(i%120==0 || i==days)
-                System.out.printf("day=%d population=%d bread=%d trade=%d events=%d copper=%d%n",i,
+                System.out.printf("day=%d population=%d bread=%d trade=%d events=%d copper=%d migrants=%d%n",i,
                     s.towns.stream().mapToInt(t->t.people.size()).sum(),
                     s.towns.stream().mapToInt(t->t.bread).sum(),
-                    s.towns.stream().mapToInt(t->t.relations).sum(),s.history.size(),s.issued);
+                    s.towns.stream().mapToInt(t->t.relations).sum(),s.history.size(),s.issued,s.migrated);
         }
         System.out.println("Elapsed ms including reporting: "+(System.nanoTime()-start)/1e6);
     }

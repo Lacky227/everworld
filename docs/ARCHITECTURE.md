@@ -4,3 +4,8 @@ One Loom project separates main and client source sets. Everworld registers item
 WorldData wraps a per-overworld Simulation. The server thread owns changes. Calendar, Bakery, Rules and Simulation use Java types so the Lab runs the same rules. Snapshot rendering uses Report. Test-only mods live in src/gametest and are excluded from the distributable.
 
 Current limitations include mutable package-level model fields and a single fixed daily pipeline. Extract command handlers and add typed IDs before introducing other types of property or labor.
+
+## Alpha 2 adapters
+Active owns a transient per-world registry in WorldData. Resident subclasses Villager and PackAnimal subclasses Llama. Vanilla entity types supply client models and navigation. WALK_TARGET directs residents. The simulator owns identities, household membership, shipments, payroll, skill and health. The bodies opt out of entity serialization. Managed villagers cannot breed, take dropped goods, change dimensions through portals or trade via vanilla offers. Existing vanilla villagers retain vanilla behavior.
+
+Construction validates a founder command and enforces block and entity checks. Worksite, Expedition, Climate and Credit contain Java rules. Atmosphere samples the immediate loaded environment. Gameplay changes run synchronously on the server thread. No new dependency or Mixin is required.

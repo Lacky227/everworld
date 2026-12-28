@@ -69,31 +69,40 @@ public final class Journal implements ClientModInitializer {
     }
 
     private class Book extends Screen {
-        boolean work;
+        boolean work, planning;
         Book() { super(tr("journal")); }
         public boolean isPauseScreen() { return false; }
 
         protected void init() {
-            String[] actions=work?new String[]{"post","deliver","collect","bakery","business","back","close"}:
+            String[] actions=planning?new String[]{"plan","build","pause","resume","cancel","back","close"}:work?new String[]{"post","deliver","collect","bakery","business","planning","borrow","repay","extend","back","close"}:
                 new String[]{"sell","buy","deposit","withdraw","copper","silver","gold","redeem",
                 "coat","found","theme","position","scale","work"};
             for (int i=0; i<actions.length; i++) {
                 String action=actions[i];
-                addRenderableWidget(Button.builder(tr(action),button -> {
+                var widget=addRenderableWidget(Button.builder(tr(action),button -> {
                     switch(action) {
-                        case "work","back" -> { work=!work; rebuildWidgets(); return; }
+                        case "planning" -> { planning=true; rebuildWidgets(); return; }
+                        case "work","back" -> {
+                            if (planning) planning=false;
+                            else work=!work;
+                            rebuildWidgets();
+                            return;
+                        }
                         case "theme" -> theme=(theme+1)%3;
                         case "position" -> position=(position+1)%3;
                         case "scale" -> scale=(scale+1)%3;
                         case "close" -> { onClose(); return; }
                         default -> {
-                            if (minecraft.getConnection()!=null)
+                            if (minecraft.getConnection()!=null) {
                                 minecraft.getConnection().sendCommand("everworld "+action);
+                                if (action.equals("plan")) onClose();
+                            }
                             return;
                         }
                     }
                     save();
                 }).bounds(width/2-145+i%2*146,height/2-29+i/2*20,144,19).build());
+                if (planning && i<5) widget.active=current!=null && current.owner();
             }
         }
 
@@ -104,8 +113,11 @@ public final class Journal implements ClientModInitializer {
             int x=width/2, y=height/2-114;
             g.fill(x-150,y,x+150,y+82,background());
             g.fill(x-150,y,x+150,y+2,0xffba914d);
-            Component[] lines=work?new Component[]{tr("work"),tr("order",tr(r.order()),r.reputation()),
-                tr("terms"),tr("expiry"),tr("startup"),tr("money",r.wallet(),r.bank(),r.sales())}:
+            Component[] lines=planning?new Component[]{tr("planning"),
+                r.population()<0?tr("wild"):tr("anchor",r.x(),r.z(),r.present()),
+                tr("outbound",r.cargo(),r.wetness()),tr("progress",tr("phase."+r.phase()),r.placed()),
+                tr(r.owner()?"permit":"noPermit"),tr("materials")}:work?new Component[]{tr("work"),tr("order",tr(r.order()),r.reputation()),
+                tr("terms"),tr("expiry"),r.debt()>0?tr("balance",r.debt(),r.remaining()):tr("credit"),tr("money",r.wallet(),r.bank(),r.sales())}:
                 new Component[]{title,weather(r),tr("money",r.wallet(),r.bank(),r.sales()),
                 r.population()<0?tr("wild"):tr("town",r.population(),r.leader(),tr(r.news())),
                 tr("market",r.grain(),r.bread(),r.price()),tr(r.coat()?"worn":"bare")};

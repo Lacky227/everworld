@@ -40,6 +40,8 @@ final class Community {
 
     static Simulation.Contact meet(Simulation sim,Villager villager) {
         UUID entity=villager.getUUID();
+        if (villager instanceof Resident r)
+            return new Simulation.Contact(entity,r.citizen.name,Simulation.region(r.town.x,r.town.z));
         var known=sim.contacts.get(entity);
         if (known!=null || sim.contacts.size()>=8192) return known;
         var pos=villager.blockPosition();

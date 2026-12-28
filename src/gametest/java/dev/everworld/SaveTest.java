@@ -6,11 +6,22 @@ import net.minecraft.nbt.NbtOps;
 
 public class SaveTest {
     @GameTest
+    public void corruptLedger(GameTestHelper helper) {
+        var data=new WorldData();
+        data.sim.discover(0,0,42,null).treasury++;
+        var pages=data.pages();
+        var rejected=WorldData.restore(pages);
+        if (!rejected.locked() || !rejected.sim.paused || !pages.equals(rejected.pages()))
+            throw new AssertionError("Rejected data overwritten");
+        helper.succeed();
+    }
+
+    @GameTest
     public void save(GameTestHelper helper) {
         var data = new WorldData();
         var town = data.sim.discover(0,0,42,null);
         data.setDirty();
-        String legacy=String.join("",data.pages()).replace("\"version\":2","\"version\":1");
+        String legacy=String.join("",data.pages()).replace("\"version\":3","\"version\":1");
         if (WorldData.decode(legacy).sim.at(0,0).order!=null) throw new AssertionError("Migration");
         if (!Order.post(data.sim,town,null)) throw new AssertionError("Town order");
         var nbt = WorldData.CODEC.encodeStart(NbtOps.INSTANCE,data).getOrThrow();
