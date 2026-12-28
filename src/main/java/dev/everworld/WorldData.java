@@ -9,13 +9,14 @@ import net.minecraft.world.level.saveddata.*;
 
 public final class WorldData extends SavedData {
     private static final Gson JSON = new Gson();
-    private static final int PAGE = 12000;
     static final Codec<WorldData> CODEC = Codec.STRING.listOf().xmap(
         WorldData::restore, WorldData::pages);
     static final SavedDataType<WorldData> TYPE = new SavedDataType<>(
         Identifier.fromNamespaceAndPath("everworld","world"), WorldData::new, CODEC, null);
     final Simulation sim;
     final transient Active active=new Active();
+    final transient TickBudget budget=new TickBudget();
+    final transient ArrayDeque<UUID> reports=new ArrayDeque<>();
     transient long remaining;
     transient long lastTime = -1, nanos;
     final transient Map<UUID,Integer> requests = new HashMap<>();
@@ -48,11 +49,9 @@ public final class WorldData extends SavedData {
     record Save(int version, Simulation simulation) {}
     List<String> pages() {
         if (locked()) return rejected;
-        String json = JSON.toJson(new Save(4,sim));
-        List<String> pages = new ArrayList<>();
-        for (int i=0; i<json.length(); i+=PAGE)
-            pages.add(json.substring(i, Math.min(i+PAGE,json.length())));
-        return pages;
+        var out=new SavePages();
+        JSON.toJson(new Save(4,sim),out);
+        return out.finish();
     }
 
     static WorldData decode(String json) {

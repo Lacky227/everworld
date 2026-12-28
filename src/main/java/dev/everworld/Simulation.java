@@ -168,7 +168,7 @@ final class Simulation {
                 day(index, town);
                 done++;
             }
-            if (System.nanoTime()-start >= budgetNanos) break;
+            if (budgetNanos!=Long.MAX_VALUE && System.nanoTime()-start >= budgetNanos) break;
         }
         return done;
     }
@@ -176,7 +176,7 @@ final class Simulation {
     private void day(int index, Town t) {
         long day = ++t.processed;
         var season = new Calendar(day * Calendar.DAY, clock.length()).season();
-        var random = new Random(new SplittableRandom(day * 7919 + region(t.x,t.z)).nextLong());
+
         if (t.cargo != null && day >= t.cargo.arrival) {
             Town dest = towns.get(t.cargo.destination);
             int cost = t.cargo.bread * 2;
@@ -197,12 +197,9 @@ final class Simulation {
         int n = t.people.size();
         if (n>0 && t.grain<n*3 && day%7==0) Order.post(this,t,null);
         if (n > 0 && t.bakery != null) t.bakery.work(t, accounts.get(t.bakery.owner),accounts);
-        t.district.operate(this,t,day,season,towns.size()>1);
+        int hands=t.district.operate(this,t,day,season,towns.size()>1);
         if (n == 0) return;
         int harvest = rules.harvest().get(season.ordinal());
-        int hands=0;
-        for (var p:t.people) if (p.adult() && !t.away(p) && p.job==null &&
-                (t.bakery==null || !p.id.equals(t.bakery.worker))) hands++;
         int reach=t.district.tools>0?6:4;
         int fields=Math.min(n,hands*reach);
         int collected=Math.min(5000-t.grain,Math.max(0,harvest+t.fertility)*fields);
@@ -212,8 +209,10 @@ final class Simulation {
         t.grain -= 3*baked;
         t.bread += baked;
         int foodJobs=Math.min(hands,(fields+reach-1)/reach+(baked+5)/6);
+        Citizen oldest=t.people.getFirst();
         for (Citizen person : t.people) {
             person.days++;
+            if (person.days>oldest.days) oldest=person;
             if (t.away(person)) continue;
             if (person.job==null && foodJobs>0 && person.adult() && t.treasury>0 && (collected>0 || baked>0)
                 && (t.bakery==null || !person.id.equals(t.bakery.worker))) {
@@ -234,6 +233,8 @@ final class Simulation {
                 }
             }
         }
+        // Preserve the shared birth/election sequence on the only days that use it.
+        Random random=day%120==0 ? new Random(new SplittableRandom(day * 7919 + region(t.x,t.z)).nextLong()) : null;
         if (day % 120 == 0 && t.bread > n*5 && n < t.district.capacity(t) && n < 64 &&
             t.people.stream().filter(p -> p.adult() && !t.away(p)).count()*3 >= (day%480==0?n:2*n)) {
             Citizen child = new Citizen(random,rules);
@@ -246,7 +247,6 @@ final class Simulation {
             } else child.household=child.id;
             t.people.add(child);
         }
-        Citizen oldest = Collections.max(t.people, Comparator.comparingInt(p -> p.days));
         if (oldest.days >= 80*480 || (t.bread == 0 && day % 14 == 0)) {
             lose(t,oldest);
         }
@@ -256,6 +256,7 @@ final class Simulation {
             return;
         }
         if ((oldest.id.equals(t.leader) && !t.people.contains(oldest)) || day % 480 == 0) {
+            if (random==null) random=new Random(new SplittableRandom(day * 7919 + region(t.x,t.z)).nextLong());
             t.leader = t.people.get(random.nextInt(t.people.size())).id;
             record(index,"election");
         }

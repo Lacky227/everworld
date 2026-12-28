@@ -10,6 +10,34 @@ import net.minecraft.util.datafix.DataFixers;
 
 public class DiskTest {
     @GameTest
+    public void backlog(GameTestHelper helper) {
+        var data=new WorldData();
+        var s=data.sim;
+        for (int i=0;i<Simulation.LIMIT;i++) s.discover(i*512,0,7331,null);
+        s.clock=s.clock.advance(12L*Calendar.DAY);
+        // Save between town visits, including a partial round-robin sweep.
+        for (int i=0;i<31;i++) s.process(0);
+        var pages=data.pages();
+        var next=WorldData.restore(pages);
+        long initial=12L*Simulation.LIMIT-31;
+        if (next.locked() || next.remaining!=initial || next.sim.cursor!=31)
+            throw new AssertionError("Lost scheduling state");
+        int ticks=0;
+        long start=System.nanoTime();
+        while (next.remaining>0 && ticks++<initial) {
+            int done=next.sim.process(1_000_000);
+            next.remaining-=done;
+        }
+        long elapsed=System.nanoTime()-start;
+        if (next.remaining!=0 || next.sim.towns.stream().anyMatch(t->t.processed!=12 ||
+            !t.district.balanced()) || next.sim.audit()!=0 || next.sim.foodIn-next.sim.foodUsed!=next.sim.foodStock())
+            throw new AssertionError("Catch-up did not conserve state");
+        System.out.printf("EWSTRESS towns=%d days=12 pending=%d ticks=%d nanos=%d pages=%d%n",
+            s.towns.size(),initial,ticks,elapsed,pages.size());
+        helper.succeed();
+    }
+
+    @GameTest
     public void reopen(GameTestHelper helper) throws IOException {
         var path=Files.createTempDirectory(java.nio.file.Path.of("."),"ew-test-");
         var registries=helper.getLevel().registryAccess();

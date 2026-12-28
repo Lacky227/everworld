@@ -7,10 +7,12 @@ import net.minecraft.client.gui.screens.TitleScreen;
 public class ClientCheck implements FabricClientGameTest {
     public void runTest(ClientGameTestContext c) {
         c.waitForScreen(TitleScreen.class);
+        TickProbe.install();
         autonomous(c);
         c.waitForScreen(TitleScreen.class);
         try (var world=c.worldBuilder().create()) {
             world.getClientLevel().waitForChunksDownload();
+            TickProbe.phase="journal";
             checkBook(c,"single");
             var server=world.getServer();
             server.runOnServer(mc -> {
@@ -28,6 +30,7 @@ public class ClientCheck implements FabricClientGameTest {
                 if (!p.getMainHandItem().isEmpty() || data.sim.audit()!=0)
                     throw new AssertionError("Payment mismatch");
             });
+            TickProbe.phase="workshop";
             c.waitTicks(120);
             c.takeScreenshot("building");
             c.waitTicks(520);
@@ -40,6 +43,7 @@ public class ClientCheck implements FabricClientGameTest {
                 if (!t.site.finished() || data.sim.audit()!=0)
                     throw new AssertionError("Workshop stopped at "+t.site.placed+" "+t.site.phase);
             });
+            TickProbe.phase="reload";
             var reload=c.computeOnClient(mc -> {
                 mc.getLanguageManager().setSelected("uk_ua");
                 return mc.reloadResourcePacks();
@@ -67,6 +71,7 @@ public class ClientCheck implements FabricClientGameTest {
         try (var world=c.worldBuilder().create()) {
             world.getClientLevel().waitForChunksDownload();
             var server=world.getServer();
+            TickProbe.phase="active";
             c.waitTicks(65);
             int initial=server.computeOnServer(mc -> {
                 var data=WorldData.get(mc.overworld());
@@ -91,6 +96,7 @@ public class ClientCheck implements FabricClientGameTest {
                 if (!b.finished() || b.paid!=18 || b.reserved!=0 || b.worker==null)
                     throw new AssertionError("Active project "+b.kind+" stopped at "+b.placed+" "+b.phase);
                 var player=mc.getPlayerList().getPlayers().getFirst();
+                TickProbe.phase="travel";
                 player.teleportTo(t.x+180.5,t.y,t.z+.5);
             });
             c.waitTicks(60);
@@ -99,6 +105,7 @@ public class ClientCheck implements FabricClientGameTest {
                 var town=data.sim.towns.getFirst();
                 if (town.district.active || !data.active.bodies.isEmpty()) throw new AssertionError("Still active");
                 // Only accelerate elapsed simulation time. The production tick drains this backlog.
+                TickProbe.phase="catchup";
                 data.sim.clock=data.sim.clock.advance(120L*Calendar.DAY);
                 data.remaining+=120L*data.sim.towns.size();
             });
@@ -116,6 +123,7 @@ public class ClientCheck implements FabricClientGameTest {
                     initial,t.people.size(),t.district.starts,t.district.wages,t.treasury);
                 var player=mc.getPlayerList().getPlayers().getFirst();
                 player.teleportTo(t.x+.5,t.y,t.z+.5);
+                TickProbe.phase="return";
                 return t.treasury;
             });
             c.waitTicks(540);

@@ -6,3 +6,6 @@ Added vanilla villager projections, households, paid work, founder workshops, se
 
 # 0.1.0-alpha.3
 Added autonomous municipal projects, surveyed plots, separate paid and physical progress, district production and employment, tiers, deeds, leases, bakery partnerships, councils, bilateral trade and witnessed fines. Added four localized Journal pages, schema 4, report v4, material accounting and a connected graphical growth scenario. Install on both sides. Back up before upgrading.
+
+## 0.1.0-alpha.3 performance revision
+Moved first-use vanilla villager behavior initialization to server startup. Reduced repeated roster scans and worksite validation allocations. Added pressure-sensitive tick budgets and deferred crews, route checks and periodic reports. Streamed schema 4 JSON into native save pages. Added phase timing, a save benchmark and scheduling, persistence, construction and conservation regression tests. Gameplay rules, report version and installation requirements are unchanged.

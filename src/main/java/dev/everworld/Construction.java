@@ -42,6 +42,16 @@ final class Construction {
         if (!intact) site.operating=false;
     }
 
+    // Inverse of target(). Validate the entire footprint without rebuilding up to
+    // 17 BlockPos values for each of the 100 cells on every placement.
+    static int stage(int x,int y,int z) {
+        if (Math.abs(x)>1 || Math.abs(z)>1) return Worksite.COUNT;
+        if (y==2) return 8+(z+1)*3+x+1;
+        if (y<2 && x!=0 && z!=0) return y*4+(z>0?2:0)+(x>0?1:0);
+        if (y==0 && x==0 && z==0) return 17;
+        return Worksite.COUNT;
+    }
+
     static boolean clear(ServerLevel level,Worksite site) {
         var o=center(site);
         for (int x=-2;x<=2;x++) for (int z=-2;z<=2;z++) {
@@ -54,8 +64,8 @@ final class Construction {
             for (int y=0;y<=3;y++) {
                 var pos=o.offset(x,y,z);
                 var block=level.getBlockState(pos);
-                Block expected=Blocks.AIR;
-                for (int i=0;i<site.placed;i++) if (target(site,i).equals(pos)) expected=material(site,i);
+                int i=stage(x,y,z);
+                Block expected=i<site.placed?material(site,i):Blocks.AIR;
                 if (!block.is(expected) || level.getBlockEntity(pos)!=null) return false;
             }
         }

@@ -8,7 +8,7 @@ Press J after the first server report. Change the binding in Controls. The Journ
 * Hold a furnace and run `/everworld bakery` with 20 copper to open a local bakery. One is allowed per town. A worker buys grain, bakes, and sells into local demand. Surplus above invested capital returns to your wallet. Inspect with `/everworld business`.
 * Crouch and interact with a villager empty-handed for a local remark. Vanilla behavior continues.
 
-Operators can run `/everworld admin status`, `audit`, `pause`, `step`, `resume` and `length 30` under the same admin prefix. Step advances one simulation day while paused. Status shows cumulative day, town count, issued funds, ledger difference, clock and daily work time in nanoseconds and pause state.
+Operators can run `/everworld admin status`, `audit`, `pause`, `step`, `resume` and `length 30` under the same admin prefix. Step advances one simulation day while paused. Status shows cumulative day, town count, issued funds, ledger difference, last synchronous Everworld tick callback time in nanoseconds and pause state.
 
 ## Contracts
 In survival, use Contracts & bakery in the Journal. Post reserves 20 copper for eight wheat. A different player holding eight plain wheat can deliver in the same region and receive the escrow and one reputation point. Collect with a free slot. Unfilled orders refund at the seven-day deadline. Towns can request grain during shortages. Each town has one order slot. Creative players can inspect accounts but cannot transact.

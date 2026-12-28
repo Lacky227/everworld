@@ -27,6 +27,11 @@ public class Everworld implements ModInitializer {
                 new Item(new Item.Properties().setId(ResourceKey.create(Registries.ITEM,id)))));
         }
         Community.register();
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            long start=System.nanoTime();
+            Resident.warmBehaviors();
+            if (observer!=null) System.out.println("EWWARM nanos="+(System.nanoTime()-start));
+        });
         PayloadTypeRegistry.clientboundPlay().register(Report.TYPE, Report.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(Everworld::tick);
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) -> {
@@ -73,30 +78,54 @@ public class Everworld implements ModInitializer {
         });
     }
 
+    // Optional test observer. No history or logging on production servers.
+    interface TickObserver {
+        void sample(long total,long regional,long active,long reports,long remaining);
+    }
+    static volatile TickObserver observer;
+
     static void tick(MinecraftServer server) {
+        long began=System.nanoTime();
         var level = server.overworld();
         var data = WorldData.get(level);
         if (data.locked()) return;
         var s = data.sim;
         long now = level.getOverworldClockTime();
         long delta = now-data.lastTime;
-        boolean active = !server.getPlayerList().getPlayers().isEmpty();
+        var players=server.getPlayerList();
+        boolean active = !players.getPlayers().isEmpty();
+        var history=server.getTickTimesNanos();
+        int tick=server.getTickCount();
+        data.budget.begin(history[Math.floorMod(tick-1,history.length)],data.nanos);
         if (active && !s.paused) {
-            long start = System.nanoTime();
             long elapsed = data.lastTime < 0 || delta < 1 ? 1 : Math.min(Calendar.DAY,delta);
             long previous = s.clock.day();
             s.clock = s.clock.advance(elapsed);
             if (previous != s.clock.day()) data.remaining += s.towns.size();
             if (data.remaining > 0)
-                data.remaining -= s.process(data.nanos>3_000_000?1_000_000:3_000_000);
-            data.nanos = System.nanoTime()-start;
+                data.remaining -= s.process(data.budget.regional());
             data.setDirty();
         }
         data.lastTime = active ? now : -1;
-        if (server.getTickCount()%20 != 0) return;
-        data.requests.clear();
-        data.active.update(level,data);
-        for (var player : server.getPlayerList().getPlayers()) {
+        int slot=Math.floorMod(tick,20);
+        long regional=System.nanoTime();
+        if (slot!=0 && !data.active.pending() && data.reports.isEmpty()) {
+            data.nanos=regional-began;
+            var probe=observer;
+            if (probe!=null) probe.sample(data.nanos,data.nanos,0,0,data.remaining);
+            return;
+        }
+        long deadline=began+data.budget.total();
+        if (slot==0) {
+            data.requests.clear();
+            for (var player:players.getPlayers()) data.reports.addLast(player.getUUID());
+        }
+        data.active.update(level,data,slot,deadline);
+        long afterActive=System.nanoTime();
+        int required=TickBudget.minimum(data.reports.size(),slot);
+        while (!data.reports.isEmpty() && (required-- > 0 || System.nanoTime()-deadline<0)) {
+            var player=players.getPlayer(data.reports.removeFirst());
+            if (player==null) continue;
             var pos = player.blockPosition();
             if (!s.paused && player.level()==level && s.local(pos.getX(),pos.getZ())==null &&
                     (s.towns.isEmpty() || Math.floorMod(new SplittableRandom(level.getSeed() ^
@@ -104,6 +133,10 @@ public class Everworld implements ModInitializer {
                 s.discover(pos.getX(),pos.getZ(),level.getSeed(),null);
             report(player,s,!s.paused);
         }
+        long end=System.nanoTime();
+        data.nanos=end-began;
+        var probe=observer;
+        if (probe!=null) probe.sample(data.nanos,regional-began,afterActive-regional,end-afterActive,data.remaining);
     }
 
     static void report(ServerPlayer p, Simulation s, boolean update) {

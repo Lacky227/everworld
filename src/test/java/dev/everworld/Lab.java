@@ -17,10 +17,13 @@ public class Lab {
             for (int x=-2;x<=2;x++) for(int z=-2;z<=2;z++)
                 if(x!=0 || z!=0) t.district.surveyed.add(new District.Plot(t.x+x*6,64,z*6));
         }
+        long[] processing=new long[days];
         long start=System.nanoTime();
         for(int i=1; i<=days; i++) {
             s.clock = s.clock.advance(24000);
+            long began=System.nanoTime();
             s.process(Long.MAX_VALUE);
+            processing[i-1]=System.nanoTime()-began;
             for (var town:s.towns) if (!town.district.balanced())
                 throw new AssertionError("Material drift on day "+i);
             if (s.foodStock()!=s.foodIn-s.foodUsed) throw new AssertionError("Food drift on day "+i+": "+(s.foodStock()-s.foodIn+s.foodUsed));
@@ -53,5 +56,12 @@ public class Lab {
             firms.size(),firms.stream().mapToLong(f->f.cash).sum(),firms.stream().filter(f->f.cash<4).count(),
             firms.stream().mapToLong(f->f.sales).sum(),firms.stream().mapToLong(f->f.dividends).sum());
         System.out.println("Elapsed ms including reporting: "+(System.nanoTime()-start)/1e6);
+        if (days>0) {
+            java.util.Arrays.sort(processing);
+            System.out.printf(java.util.Locale.ROOT,"Regional ms p50=%.6f p95=%.6f p99=%.6f max=%.6f total=%.3f%n",
+                processing[(days-1)/2]/1e6,processing[(int)Math.ceil(days*.95)-1]/1e6,
+                processing[(int)Math.ceil(days*.99)-1]/1e6,processing[days-1]/1e6,
+                java.util.Arrays.stream(processing).sum()/1e6);
+        }
     }
 }
