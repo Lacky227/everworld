@@ -48,7 +48,7 @@ public final class WorldData extends SavedData {
     record Save(int version, Simulation simulation) {}
     List<String> pages() {
         if (locked()) return rejected;
-        String json = JSON.toJson(new Save(3,sim));
+        String json = JSON.toJson(new Save(4,sim));
         List<String> pages = new ArrayList<>();
         for (int i=0; i<json.length(); i+=PAGE)
             pages.add(json.substring(i, Math.min(i+PAGE,json.length())));
@@ -69,15 +69,29 @@ public final class WorldData extends SavedData {
             }
             save=new Save(3,save.simulation);
         }
-        if (save.version != 3) throw new IllegalArgumentException("Unsupported Everworld schema");
+        if (save.version==3) {
+            for (var town:save.simulation.towns) town.district=new District();
+            save.simulation.foodIn=save.simulation.foodStock();
+            save.simulation.foodUsed=0;
+            save=new Save(4,save.simulation);
+        }
+        if (save.version != 4) throw new IllegalArgumentException("Unsupported Everworld schema");
         Simulation s = save.simulation;
         if (s.clock == null || s.towns.size() > Simulation.LIMIT || s.issued < 0 ||
             s.issued > Simulation.LIMIT*2000L || s.circulating < 0 || s.audit() != 0)
             throw new IllegalArgumentException("Invalid Everworld ledger");
+        if (s.land.size()>8192 || s.land.values().stream().anyMatch(e->e.use==null || !s.accounts.containsKey(e.owner) ||
+            (e.tenant!=null && !s.accounts.containsKey(e.tenant))))
+            throw new IllegalArgumentException("Invalid title");
         s.regions.clear();
         Set<UUID> ids = new HashSet<>();
         for (int i=0; i<s.towns.size(); i++) {
             var t = s.towns.get(i);
+            if (t.district==null || !t.district.balanced() || t.district.buildings.size()>District.MAX ||
+                t.district.surveyed.size()>District.MAX || t.district.buildings.stream().anyMatch(b->b.kind==null || !b.valid(t)))
+                throw new IllegalArgumentException("Invalid district");
+            if (t.council==null || t.council.partner<-1 || t.council.partner>=s.towns.size() ||
+                t.council.partner==i || t.council.tax<0 || t.council.tax>2) throw new IllegalArgumentException("Invalid government");
             if (t.credit!=null && (t.credit.balance<1 || t.credit.balance>24 ||
                 !s.accounts.containsKey(t.credit.borrower) ||
                 !Objects.equals(s.accounts.get(t.credit.borrower).lender,Simulation.region(t.x,t.z))))
@@ -88,7 +102,7 @@ public final class WorldData extends SavedData {
             if (t.site!=null && !t.site.valid(t)) throw new IllegalArgumentException("Invalid worksite");
             if (t.order!=null && (t.order.status==null || (t.order.buyer!=null &&
                 !s.accounts.containsKey(t.order.buyer)))) throw new IllegalArgumentException("Invalid order");
-            if (t.bakery != null && (!s.accounts.containsKey(t.bakery.owner) || t.bakery.cash<0 || t.bakery.bread<0 || t.bakery.grain<0)) throw new IllegalArgumentException("Invalid bakery");
+            if (t.bakery != null && (!s.accounts.containsKey(t.bakery.owner) || (t.bakery.partner!=null && !s.accounts.containsKey(t.bakery.partner)) || t.bakery.cash<0 || t.bakery.bread<0 || t.bakery.grain<0)) throw new IllegalArgumentException("Invalid bakery");
             if (s.regions.put(Simulation.region(t.x,t.z),i) != null || t.treasury < 0 ||
                 t.processed < 0 || t.processed > s.clock.day() || t.grain < 0 || t.bread < 0 ||
                 t.people.size()>64 || (t.cargo != null && (t.cargo.destination()<0 ||

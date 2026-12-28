@@ -21,8 +21,19 @@ public class SaveTest {
         var data = new WorldData();
         var town = data.sim.discover(0,0,42,null);
         data.setDirty();
-        String legacy=String.join("",data.pages()).replace("\"version\":3","\"version\":1");
+        String legacy=String.join("",data.pages()).replace("\"version\":4","\"version\":1");
         if (WorldData.decode(legacy).sim.at(0,0).order!=null) throw new AssertionError("Migration");
+        var older=com.google.gson.JsonParser.parseString(String.join("",data.pages())).getAsJsonObject();
+        older.addProperty("version",3);
+        var state=older.getAsJsonObject("simulation");
+        for (String key:java.util.List.of("land","foodIn","foodUsed")) state.remove(key);
+        var settlement=state.getAsJsonArray("towns").get(0).getAsJsonObject();
+        settlement.remove("district");
+        settlement.remove("council");
+        var migrated=WorldData.decode(older.toString()).sim;
+        if (!migrated.land.isEmpty() || migrated.foodIn!=migrated.foodStock() ||
+            !migrated.towns.getFirst().district.balanced() || migrated.audit()!=0)
+            throw new AssertionError("Missing schema 3 defaults");
         if (!Order.post(data.sim,town,null)) throw new AssertionError("Town order");
         var nbt = WorldData.CODEC.encodeStart(NbtOps.INSTANCE,data).getOrThrow();
         var loaded = WorldData.CODEC.parse(NbtOps.INSTANCE,nbt).getOrThrow();

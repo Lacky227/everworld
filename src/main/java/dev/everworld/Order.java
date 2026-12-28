@@ -31,7 +31,7 @@ final class Order {
         a.wallet+=REWARD;
         a.reputation=Math.min(100,a.reputation+1);
         supplier=player;
-        if (buyer==null) town.grain+=QUANTITY;
+        if (buyer==null) { town.grain+=QUANTITY; s.foodIn+=QUANTITY; }
         status=Status.FULFILLED;
         return true;
     }

@@ -10,6 +10,34 @@ final class Active {
     final Map<UUID,Resident> bodies=new HashMap<>();
     final Map<UUID,PackAnimal> packs=new HashMap<>();
     private int cursor;
+    private final Set<District> previous=new HashSet<>();
+
+    // One candidate per visit. Only surveyed plots can be used off-screen.
+    static void survey(ServerLevel level,Simulation s,Simulation.Town t) {
+        var d=t.district;
+        if (d.surveyed.size()+d.buildings.size()>=District.MAX) return;
+        int k=Math.floorMod(d.surveyCursor++,24);
+        int slot=(k+13)%25;
+        if (slot==12) return;
+        int x=t.x+6*(slot%5-2), z=t.z+6*(slot/5-2);
+        if (!Estate.clear(s,x,z,null) || !d.available(x,z) || (t.site!=null && Math.abs(t.site.x-x)<5 && Math.abs(t.site.z-z)<5)) return;
+        for (var plot:d.surveyed) if (plot.x()==x && plot.z()==z) return;
+        var pos=ground(level,x,z);
+        if (pos==null || Math.abs(pos.getY()-t.y)>3 || !level.canSeeSky(pos)) return;
+        var site=new Worksite(null,x,pos.getY(),z);
+        if (Construction.clear(level,site)) d.surveyed.add(new District.Plot(x,pos.getY(),z));
+    }
+
+    static Worksite select(ServerLevel level,Simulation.Town t) {
+        if (t.site!=null && t.site.running()) return t.site;
+        var d=t.district;
+        if (!d.buildings.isEmpty()) {
+            var b=d.buildings.get(Math.floorMod(d.inspectCursor++,d.buildings.size()));
+            Construction.inspect(level,b);
+            if (b.phase==Worksite.Phase.BLOCKED && Construction.clear(level,b)) b.phase=Worksite.Phase.BUILDING;
+        }
+        return d.pending();
+    }
 
     void accompany(ServerLevel level,WorldData data,Resident driver) {
         var town=driver.town;
@@ -77,6 +105,8 @@ final class Active {
                 packs.remove(pack.getUUID());
             }
         }
+        for (var d:previous) d.active=false;
+        previous.clear();
         if (s.paused || level.players().isEmpty()) return;
         var visited=new HashSet<Simulation.Town>();
         for (var p : level.players()) {
@@ -104,30 +134,50 @@ final class Active {
         var home=ground(level,town.x,town.z);
         if (home==null) return;
         if (town.y==Integer.MIN_VALUE) town.y=home.getY();
+        var district=town.district;
+        district.active=true;
+        previous.add(district);
+        survey(level,data.sim,town);
+        if (district.planned!=data.sim.clock.day()) {
+            district.plan(town,data.sim.clock.season(),data.sim.towns.size()>1);
+            if (!district.surveyed.isEmpty() || district.starts>0) district.planned=data.sim.clock.day();
+        }
+        var site=select(level,town);
         long time=Math.floorMod(level.getOverworldClockTime(),24000);
         boolean shift=time<12000;
         boolean built=false;
-        for (int i=0;i<Math.min(4,town.people.size());i++) {
-            var person=town.people.get(i);
-            if (town.away(person)) continue;
+        var roster=town.people.stream().filter(p -> !town.away(p))
+            .sorted(Comparator.comparing(p -> !p.adult())).limit(4).toList();
+        for (var resident:List.copyOf(bodies.values()))
+            if (resident.town==town && !town.away(resident.citizen) && !roster.contains(resident.citizen))
+                retire(resident.citizen.id);
+        for (int i=0;i<roster.size();i++) {
+            var person=roster.get(i);
             var start=ground(level,town.x+(i%2==0?-2:2),town.z+(i<2?-2:2));
             if (start==null || Math.abs(start.getY()-home.getY())>4) continue;
             var r=realize(level,data,town,person,start);
             if (r==null) continue;
             r.profession(level);
-            var site=town.site;
             BlockPos work=site!=null && (site.running() || site.finished()) ? Construction.center(site):home;
             if (!shift || !person.adult()) {
-                r.walk(start);
+                BlockPos bed=start;
+                if (person.home!=null) for (var homeSite:district.buildings)
+                    if (homeSite.functional() && homeSite.address()==person.home) bed=Construction.center(homeSite);
+                r.walk(bed);
                 continue;
             }
             if (site!=null && site.running()) {
                 // Keep the scaffold and center clear while the frame goes up.
                 r.walk(work.offset(i%2==0?2:-2,0,i<2?-1:1));
-            } else r.walk(home.offset(i%2==0?2:-2,0,i<2?1:-1));
+            } else {
+                BlockPos job=home.offset(i%2==0?2:-2,0,i<2?1:-1);
+                for (var b:district.buildings)
+                    if (b.operating && person.id.equals(b.worker)) job=Construction.center(b);
+                r.walk(job);
+            }
             if (!r.blockPosition().closerThan(work,4)) continue;
             if (site!=null && site.running()) {
-                if (!built && Construction.advance(level,town,person)) {
+                if (!built && Estate.clear(data.sim,site.x,site.z,site.owner) && Construction.advance(level,town,person,site)) {
                     built=true;
                     r.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                 }

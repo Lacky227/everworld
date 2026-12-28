@@ -34,7 +34,7 @@ final class Resident extends Villager {
 
     void profession(ServerLevel level) {
         var role=town.away(citizen)?VillagerProfession.CARTOGRAPHER:
-            town.site!=null && town.site.running()?VillagerProfession.MASON:VillagerProfession.BUTCHER;
+            ((town.site!=null && town.site.running()) || town.district.pending()!=null)?VillagerProfession.MASON:VillagerProfession.BUTCHER;
         if (!getVillagerData().profession().is(role))
             setVillagerData(getVillagerData().withProfession(level.registryAccess(),role));
     }
@@ -57,6 +57,7 @@ final class Resident extends Villager {
         }
     }
     @Override public void die(DamageSource source) {
+        Justice.report(this,source);
         Simulation.lose(town,citizen);
         data.setDirty();
         super.die(source);
@@ -66,7 +67,7 @@ final class Resident extends Villager {
             player.sendSystemMessage(Component.translatable("ew.resident",citizen.name,
                 town.people.stream().filter(p -> p.household.equals(citizen.household)).count(),
                 citizen.skill,Component.translatable(town.away(citizen)?"ew.driver":
-                    town.site!=null && town.site.running()?"ew.builder":"ew.miller")));
+                    ((town.site!=null && town.site.running()) || town.district.pending()!=null)?"ew.builder":"ew.miller")));
         return InteractionResult.SUCCESS;
     }
 }

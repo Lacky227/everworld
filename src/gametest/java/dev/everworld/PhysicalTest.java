@@ -69,6 +69,65 @@ public class PhysicalTest {
     }
 
     @GameTest
+    public void municipalRestart(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(3,2,3));
+        for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++)
+            level.setBlockAndUpdate(pos.offset(i,-1,j),Blocks.DIRT.defaultBlockState());
+        var data=new WorldData();
+        var s=data.sim;
+        var t=s.discover(pos.getX(),pos.getZ(),42,null);
+        t.y=pos.getY();
+        t.fertility=-1;
+        t.district.surveyed.add(new District.Plot(t.x,t.y,t.z));
+        if (!t.district.plan(t,s.clock.season(),false)) throw new AssertionError("No farm");
+        var b=t.district.pending();
+        for (int i=0;i<6;i++) if (!Construction.advance(level,t,t.people.getFirst(),b))
+            throw new AssertionError("No physical work");
+        s.clock=s.clock.advance(Calendar.DAY*20);
+        while (s.process(Long.MAX_VALUE)>0) {}
+        var restored=WorldData.decode(String.join("",data.pages())).sim;
+        var town=restored.towns.getFirst();
+        var site=town.district.pending();
+        var worker=town.people.getFirst();
+        long savings=worker.savings;
+        if (site.placed!=6 || !site.functional() || town.district.output==0)
+            throw new AssertionError("Production or partial progress lost");
+        for (int i=6;i<18;i++) if (!Construction.advance(level,town,worker,site))
+            throw new AssertionError("Cannot reconcile");
+        if (!site.finished() || site.reserved!=0 || worker.savings!=savings ||
+            !town.district.balanced() || restored.audit()!=0 ||
+            !level.getBlockState(pos).is(Blocks.COMPOSTER)) throw new AssertionError("Replay changed payment");
+        h.succeed();
+    }
+
+    @GameTest
+    public void witness(GameTestHelper h) {
+        var data=new WorldData();
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(2,2,2));
+        var t=data.sim.discover(pos.getX(),pos.getZ(),42,null);
+        var player=h.makeMockServerPlayerInLevel();
+        player.gameMode.changeGameModeForPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        player.snapTo(pos.getX()+.5,pos.getY(),pos.getZ()+2.5);
+        var source=level.damageSources().playerAttack(player);
+        var victim=data.active.realize(level,data,t,t.people.getFirst(),pos);
+        Justice.report(victim,source);
+        if (!data.sim.accounts.isEmpty()) throw new AssertionError("No witness present");
+        var observer=data.active.realize(level,data,t,t.people.get(1),pos.offset(2,0,0));
+        if (observer==null) throw new AssertionError("No observer");
+        Justice.report(victim,source);
+        var account=data.sim.accounts.get(player.getUUID());
+        if (account==null || account.reputation!=-3 || Justice.settle(account,t))
+            throw new AssertionError("Invalid fine "+account+" creative="+player.isCreative()+" sight="+observer.hasLineOfSight(player)+" dist="+observer.distanceTo(victim)+" attacker="+source.getEntity());
+        t.treasury-=10;
+        account.wallet=10;
+        if (!Justice.settle(account,t) || Justice.settle(account,t) || data.sim.audit()!=0)
+            throw new AssertionError("Fine not settled exactly once");
+        h.succeed();
+    }
+
+    @GameTest
     public void protection(GameTestHelper h) {
         var level=h.getLevel();
         var pos=h.absolutePos(new BlockPos(3,2,3));

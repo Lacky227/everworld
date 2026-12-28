@@ -31,7 +31,7 @@ public class Everworld implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(Everworld::tick);
         CommandRegistrationCallback.EVENT.register((dispatcher,access,environment) -> {
             var root = literal("everworld");
-            for (String action : List.of("borrow","repay","extend","plan","build","pause","resume","cancel","sell","buy","deposit","withdraw","coat","found","redeem","bakery","business","post","deliver","collect",
+            for (String action : List.of("claim","list","lease","zone","rent","delegate","join","fine","shares","manage","fund","invest","borrow","repay","extend","plan","build","pause","resume","cancel","sell","buy","deposit","withdraw","coat","found","redeem","bakery","business","post","deliver","collect",
                                           "copper","silver","gold","journal"))
                 root.then(literal(action).executes(c -> act(c.getSource().getServer(),
                     c.getSource().getPlayerOrException(),action)));
@@ -138,7 +138,8 @@ public class Everworld implements ModInitializer {
                 t==null || t.cargo==null?0:t.cargo.bread(),
                 t==null || t.site==null?"absent":t.site.phase.name().toLowerCase(Locale.ROOT),
                 t==null || t.site==null?0:t.site.placed,(int)(100*a.wetness),t!=null && p.getUUID().equals(t.owner),
-                loan==null?0:loan.balance,loan==null?0:loan.due-s.clock.day()));
+                loan==null?0:loan.balance,loan==null?0:loan.due-s.clock.day(),
+                DistrictView.capture(s,t,p.getUUID(),pos.getX(),pos.getZ())));
     }
 
     static int act(MinecraftServer server, ServerPlayer p, String action) {
@@ -167,6 +168,23 @@ public class Everworld implements ModInitializer {
         var hand = p.getMainHandItem();
         int slot = inv.getFreeSlot();
         switch (action) {
+            case "claim","list","lease","zone","rent" -> {
+                return Estate.transact(s,p.getUUID(),p.getBlockX(),p.getBlockZ(),action);
+            }
+            case "delegate" -> {
+                if (t==null || !p.getUUID().equals(t.owner)) return false;
+                t.district.delegated=!t.district.delegated;
+                return true;
+            }
+            case "shares","manage","fund","invest" -> {
+                return t!=null && t.bakery!=null && t.bakery.manage(p.getUUID(),a,action);
+            }
+            case "join" -> {
+                if (t==null || t.people.isEmpty() || a.reputation<1 || !a.fines.isEmpty()) return false;
+                a.citizenship=Simulation.region(t.x,t.z);
+                return true;
+            }
+            case "fine" -> { return Justice.settle(a,t); }
             case "borrow" -> { return Credit.borrow(s,t,p.getUUID()); }
             case "repay","extend" -> {
                 var loan=Credit.find(s,a);

@@ -17,7 +17,16 @@ final class Construction {
         return o;
     }
 
-    static Block material(int i) {
+    static Block material(Worksite site,int i) {
+        if (i==17 && site.kind!=null) return switch(site.kind) {
+            case HOME -> Blocks.OAK_STAIRS;
+            case FARM -> Blocks.COMPOSTER;
+            case LOOM -> Blocks.LOOM;
+            case MILL -> Blocks.CRAFTING_TABLE;
+            case FORGE -> Blocks.SMITHING_TABLE;
+            case INN -> Blocks.OAK_SLAB;
+            case WATCH -> Blocks.OAK_FENCE;
+        };
         return i<8?Blocks.OAK_LOG:i<17?Blocks.OAK_PLANKS:Blocks.CRAFTING_TABLE;
     }
 
@@ -27,7 +36,7 @@ final class Construction {
         for (int i=0;i<Worksite.COUNT;i++) {
             var pos=target(site,i);
             if (!level.hasChunkAt(pos)) return;
-            if (!level.getBlockState(pos).is(material(i))) intact=false;
+            if (!level.getBlockState(pos).is(material(site,i))) intact=false;
         }
         site.damaged=!intact;
         if (!intact) site.operating=false;
@@ -46,7 +55,7 @@ final class Construction {
                 var pos=o.offset(x,y,z);
                 var block=level.getBlockState(pos);
                 Block expected=Blocks.AIR;
-                for (int i=0;i<site.placed;i++) if (target(site,i).equals(pos)) expected=material(i);
+                for (int i=0;i<site.placed;i++) if (target(site,i).equals(pos)) expected=material(site,i);
                 if (!block.is(expected) || level.getBlockEntity(pos)!=null) return false;
             }
         }
@@ -60,7 +69,8 @@ final class Construction {
             if (site!=null && site.phase!=Worksite.Phase.CANCELLED && site.phase!=Worksite.Phase.PLANNED) return false;
             var o=p.blockPosition().relative(p.getDirection(),4);
             var proposal=new Worksite(t.owner,o.getX(),o.getY(),o.getZ());
-            if (!proposal.valid(t) || !clear(p.level(),proposal)) return false;
+            if (!Estate.clear(WorldData.get(p.level()).sim,proposal.x,proposal.z,t.owner) || !t.district.available(proposal.x,proposal.z) || !proposal.valid(t) || !clear(p.level(),proposal)) return false;
+            t.district.surveyed.removeIf(plot -> Math.abs(plot.x()-proposal.x)<5 && Math.abs(plot.z()-proposal.z)<5);
             t.site=proposal;
             for (int i=0;i<Worksite.COUNT;i++) {
                 var block=target(proposal,i);
@@ -91,17 +101,22 @@ final class Construction {
     }
 
     static boolean advance(ServerLevel level,Simulation.Town t,Simulation.Citizen worker) {
-        var site=t.site;
+        return advance(level,t,worker,t.site);
+    }
+
+    static boolean advance(ServerLevel level,Simulation.Town t,Simulation.Citizen worker,Worksite site) {
         if (site==null || !site.running() || !site.valid(t) || !worker.adult() ||
-            !t.people.contains(worker) || site.reserved<1 || t.away(worker)) return false;
+            !t.people.contains(worker) || (site.kind==null && site.reserved<1) || t.away(worker)) return false;
         var pos=target(site,site.placed);
         if (!clear(level,site) || !level.getEntities(null,new AABB(pos)).isEmpty() ||
-            !level.setBlockAndUpdate(pos,material(site.placed).defaultBlockState())) {
+            !level.setBlockAndUpdate(pos,material(site,site.placed).defaultBlockState())) {
             site.phase=Worksite.Phase.BLOCKED;
             return false;
         }
-        worker.savings++;
-        site.reserved--;
+        if (site.kind==null) {
+            worker.savings++;
+            site.reserved--;
+        } else if (site.placed==site.paid) District.labor(site,worker);
         site.phase=++site.placed==Worksite.COUNT?Worksite.Phase.COMPLETE:Worksite.Phase.BUILDING;
         return true;
     }

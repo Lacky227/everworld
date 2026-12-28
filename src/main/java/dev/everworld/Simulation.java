@@ -10,9 +10,10 @@ final class Simulation {
     Calendar clock = new Calendar(0, 30);
     boolean paused;
     int cursor;
-    long issued, circulating, migrated;
+    long issued, circulating, migrated, foodIn, foodUsed;
     final List<Town> towns = new ArrayList<>();
     final Map<Long,Integer> regions = new HashMap<>();
+    final Map<Long,Estate> land=new HashMap<>();
     final Map<UUID,Account> accounts = new HashMap<>();
     final List<Event> history = new ArrayList<>();
 
@@ -20,13 +21,17 @@ final class Simulation {
     record Shipment(int destination, int bread, long arrival) {}
     static class Account {
         long wallet, bank;
-        Long lender;
+        Long lender,citizenship;
+        Map<Long,Integer> fines=new HashMap<>();
         int sales, reputation;
         boolean coat;
         double warmth = 20, wetness;
     }
     static class Citizen {
         UUID id, household, parent;
+        String job;
+        Long home;
+        long insulatedUntil;
         int skill, supplies;
         long worked = -1;
         float health = 20;
@@ -51,6 +56,8 @@ final class Simulation {
         }
         long departure;
         Worksite site;
+        District district=new District();
+        Council council=new Council();
         int fertility, x, z, grain, bread, houses, relations;
         long treasury, processed;
         UUID owner, leader;
@@ -102,6 +109,7 @@ final class Simulation {
         town.houses = (population + 3) / 4;
         town.grain = population * 12;
         town.bread = population * 10;
+        foodIn+=town.grain+3L*town.bread;
         town.treasury = population * 100L;
         issued += town.treasury;
         regions.put(key, towns.size());
@@ -177,6 +185,7 @@ final class Simulation {
                 t.treasury += cost;
                 dest.bread += t.cargo.bread;
                 t.relations = Math.min(100,t.relations+1);
+                t.council.trade(this,index,t.cargo.destination(),day);
             } else t.bread += t.cargo.bread;
             t.cargo = null;
             t.courier = null;
@@ -184,35 +193,49 @@ final class Simulation {
         if (t.expedition!=null) t.expedition.settle(this,t,day);
         if (t.credit!=null) t.credit.mature(this,day);
         if (t.order!=null) t.order.expire(this,t,day);
+        t.council.govern(this,index,day);
         int n = t.people.size();
         if (n>0 && t.grain<n*3 && day%7==0) Order.post(this,t,null);
-        if (n > 0 && t.bakery != null) t.bakery.work(t, accounts.get(t.bakery.owner));
+        if (n > 0 && t.bakery != null) t.bakery.work(t, accounts.get(t.bakery.owner),accounts);
+        t.district.operate(this,t,day,season,towns.size()>1);
         if (n == 0) return;
         int harvest = rules.harvest().get(season.ordinal());
-        t.grain = Math.min(5000, t.grain + Math.max(0,harvest + t.fertility) * n);
+        int hands=0;
+        for (var p:t.people) if (p.adult() && !t.away(p) && p.job==null &&
+                (t.bakery==null || !p.id.equals(t.bakery.worker))) hands++;
+        int reach=t.district.tools>0?6:4;
+        int fields=Math.min(n,hands*reach);
+        int collected=Math.min(5000-t.grain,Math.max(0,harvest+t.fertility)*fields);
+        t.grain+=collected;
+        foodIn+=collected;
         int baked = Math.min(Math.max(0, 40*n-t.bread), Math.min(t.grain/3, n*2));
         t.grain -= 3*baked;
         t.bread += baked;
+        int foodJobs=Math.min(hands,(fields+reach-1)/reach+(baked+5)/6);
         for (Citizen person : t.people) {
             person.days++;
             if (t.away(person)) continue;
-            if (t.treasury > 0 && person.days >= 16*480 && baked > 0) {
+            if (person.job==null && foodJobs>0 && person.adult() && t.treasury>0 && (collected>0 || baked>0)
+                && (t.bakery==null || !person.id.equals(t.bakery.worker))) {
+                person.job=collected>0?"grower":"miller";
+                foodJobs--;
+                t.district.employment++;
+                t.district.wages++;
+                t.district.unemployed=Math.max(0,t.district.unemployed-1);
                 t.treasury--;
                 person.savings++;
             }
             if (t.bread > 0) {
                 t.bread--;
+                foodUsed+=3;
                 if (person.savings > 0) {
                     person.savings--;
                     t.treasury++;
                 }
             }
         }
-        if (t.bread > n*20 && t.houses*4 <= n && t.grain >= 48 && n < 64) {
-            t.grain -= 48;
-            t.houses++;
-        }
-        if (day % 120 == 0 && t.bread > n*5 && n < t.houses*4 && n < 64) {
+        if (day % 120 == 0 && t.bread > n*5 && n < t.district.capacity(t) && n < 64 &&
+            t.people.stream().filter(p -> p.adult() && !t.away(p)).count()*3 >= (day%480==0?n:2*n)) {
             Citizen child = new Citizen(random,rules);
             child.id = new UUID(0x4557000000000000L + index,day);
             child.days = 0;
@@ -238,6 +261,7 @@ final class Simulation {
         }
         if (day % (4L*clock.length()) == 0 && t.bread >= n*3) {
             t.bread -= n;
+            foodUsed+=3L*n;
             record(index,"festival");
         }
         if (t.site!=null && t.site.finished() && !t.site.damaged) {
@@ -248,20 +272,22 @@ final class Simulation {
         if (towns.size() > 1 && t.cargo == null && t.bread > n*12) {
             int next = (index+1)%towns.size();
             Town dest = towns.get(next);
-            if (dest.bread < dest.people.size()*10 && dest.treasury >= 16) {
+            boolean partners=t.council.partner==next && t.council.treaty.ordinal()>=2;
+            if (dest.bread < dest.people.size()*(partners?15:10) && dest.treasury >= 16) {
                 long distance = (long)Math.hypot(t.x-dest.x,t.z-dest.z);
                 var driver=t.people.stream().filter(p -> p.adult() && !t.away(p)).findFirst().orElse(null);
                 if (driver==null) return;
                 if (t.pack==null) {
                     if (t.bread<12) return;
                     t.bread-=4;
+                    foodUsed+=12;
                     t.pack=new UUID(0x45575041434b0000L+index,day);
                     t.packHealth=15;
                 }
                 t.courier=driver.id;
                 t.departure=day;
                 t.bread -= 8;
-                t.cargo = new Shipment(next,8,day+1+distance/512+(harvest==0?2:0));
+                t.cargo = new Shipment(next,8,day+1+distance/(partners?768:512)+(harvest==0?2:0));
             }
         }
     }
@@ -269,6 +295,7 @@ final class Simulation {
     enum Action { BUY, SELL, DEPOSIT, WITHDRAW }
     boolean transact(Account a, Town t, Action action) {
         if (t == null || t.people.isEmpty()) return false;
+        if (t.district.guards>0 && a.fines.containsKey(region(t.x,t.z)) && action==Action.BUY) return false;
         int price = t.price(clock);
         switch (action) {
             case BUY -> {
@@ -276,10 +303,12 @@ final class Simulation {
                 a.wallet -= price;
                 t.treasury += price;
                 t.bread--;
+                foodUsed+=3;
             }
             case SELL -> {
                 if (t.treasury < 2 || t.grain >= 5000) return false;
                 t.grain++;
+                foodIn++;
                 t.treasury -= 2;
                 a.wallet += 2;
                 a.sales = Math.min(1000000,a.sales+1);
@@ -298,11 +327,23 @@ final class Simulation {
         return true;
     }
 
+    long foodStock() {
+        long total=0;
+        for (var t:towns) {
+            total+=t.grain+3L*t.bread;
+            if (t.cargo!=null) total+=3L*t.cargo.bread;
+            if (t.expedition!=null) total+=3L*t.expedition.bread();
+            if (t.bakery!=null) total+=t.bakery.grain+3L*t.bakery.bread;
+        }
+        return total;
+    }
+
     long audit() {
         long sum = circulating;
         for (Town t : towns) if (t.bakery != null) sum = Math.addExact(sum,t.bakery.cash);
         for (Town t : towns) {
             sum = Math.addExact(sum,t.treasury);
+            for (var b:t.district.buildings) sum=Math.addExact(sum,b.reserved);
             if (t.site!=null) sum=Math.addExact(sum,t.site.reserved);
             if (t.expedition!=null) sum=Math.addExact(sum,t.expedition.cash());
             if (t.order!=null) sum=Math.addExact(sum,t.order.escrow());

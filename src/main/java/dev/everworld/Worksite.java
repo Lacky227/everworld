@@ -5,7 +5,11 @@ import java.util.UUID;
 final class Worksite {
     enum Phase { PLANNED, VALIDATED, FUNDED, SUPPLIED, BUILDING, BLOCKED, PAUSED, COMPLETE, CANCELLED }
     static final int COUNT=18;
-    UUID owner;
+    UUID owner,worker;
+    District.Kind kind;
+    int paid;
+    boolean functional() { return paid==COUNT && !damaged && phase!=Phase.BLOCKED; }
+    long address() { return ((long)x<<32) | (z&0xffffffffL); }
     int x,y,z,placed,reserved;
     Phase phase=Phase.PLANNED;
     boolean operating, damaged;
@@ -17,6 +21,9 @@ final class Worksite {
         this.z=z;
     }
     boolean valid(Simulation.Town t) {
+        if (kind!=null) return owner==null && phase!=null && paid>=placed && paid<=COUNT &&
+            placed>=0 && reserved==COUNT-paid && Math.abs((long)x-t.x)<=24 && Math.abs((long)z-t.z)<=24 &&
+            Math.abs((long)y-t.y)<=5 && finished()==(placed==COUNT);
         return owner!=null && owner.equals(t.owner) && phase!=null && placed>=0 && placed<=COUNT && reserved>=0 && reserved<=COUNT && (!running() || (placed<COUNT && reserved==COUNT-placed)) &&
             Simulation.region(x,z)==Simulation.region(t.x,t.z) &&
             Math.abs((long)x-t.x)<=16 && Math.abs((long)z-t.z)<=16 &&

@@ -9,8 +9,8 @@ public record Report(int season, int day, int hour, int temperature, int warmth,
                      long wallet, long bank, int population, int grain, int bread, int price,
                      String leader, int sales, String news, int reputation, String order,
                      int x, int z, int present, int cargo, String phase, int placed, int wetness,
-                     boolean owner,int debt,long remaining) implements CustomPacketPayload {
-    public static final Type<Report> TYPE = new Type<>(Identifier.fromNamespaceAndPath("everworld","report_v3"));
+                     boolean owner,int debt,long remaining,DistrictView district) implements CustomPacketPayload {
+    public static final Type<Report> TYPE = new Type<>(Identifier.fromNamespaceAndPath("everworld","report_v4"));
     public static final StreamCodec<RegistryFriendlyByteBuf,Report> CODEC = StreamCodec.of(
         (b,r) -> {
             b.writeInt(r.season); b.writeInt(r.day); b.writeInt(r.hour);
@@ -19,11 +19,11 @@ public record Report(int season, int day, int hour, int temperature, int warmth,
             b.writeInt(r.grain); b.writeInt(r.bread); b.writeInt(r.price);
             b.writeUtf(r.leader,64); b.writeInt(r.sales); b.writeUtf(r.news,32); b.writeInt(r.reputation); b.writeUtf(r.order,16);
             b.writeInt(r.x); b.writeInt(r.z); b.writeInt(r.present); b.writeInt(r.cargo);
-            b.writeUtf(r.phase,16); b.writeInt(r.placed); b.writeInt(r.wetness); b.writeBoolean(r.owner); b.writeInt(r.debt); b.writeLong(r.remaining);
+            b.writeUtf(r.phase,16); b.writeInt(r.placed); b.writeInt(r.wetness); b.writeBoolean(r.owner); b.writeInt(r.debt); b.writeLong(r.remaining); r.district.write(b);
         },
         b -> new Report(b.readInt(),b.readInt(),b.readInt(),b.readInt(),b.readInt(),b.readBoolean(),
             b.readLong(),b.readLong(),b.readInt(),b.readInt(),b.readInt(),b.readInt(),
             b.readUtf(64),b.readInt(),b.readUtf(32),b.readInt(),b.readUtf(16),
-            b.readInt(),b.readInt(),b.readInt(),b.readInt(),b.readUtf(16),b.readInt(),b.readInt(),b.readBoolean(),b.readInt(),b.readLong()));
+            b.readInt(),b.readInt(),b.readInt(),b.readInt(),b.readUtf(16),b.readInt(),b.readInt(),b.readBoolean(),b.readInt(),b.readLong(),DistrictView.read(b)));
     public Type<Report> type() { return TYPE; }
 }
